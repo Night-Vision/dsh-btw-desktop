@@ -318,31 +318,20 @@ test("Seam 2: keyboard contract (dismiss, scroll, step, copy, clear, fork) and E
 	assert.deepEqual(Object.keys(EN).sort(), Object.keys(ZH).sort());
 });
 
-test("Fork creates a real forked conversation via sessions.fork, opens it, and prefills the draft", async () => {
+test("Fork seeds Q&A into forked conversation, keeps original btw open, and Follow up opens inline composer", async () => {
 	const { plugin } = loadClientPlugin();
-	const { ctx, slashSources, registeredSlots } = createClientCtx();
+	const { ctx, rpcCalls, slashSources, registeredSlots } = createClientCtx();
 	const forkCalls = [];
 	const openedSessions = [];
-	const draftInits = [];
-	const childBinding = { sessionId: "s-forked-1" };
 
 	ctx.sessions = {
 		async fork(opts) {
 			forkCalls.push(opts);
 			return "s-forked-1";
 		},
-		binding(id) { return id === "s-forked-1" ? childBinding : undefined; },
 	};
 	ctx.uiWorkspace = {
 		openSession(id) { openedSessions.push(id); },
-	};
-	ctx.conversation = {
-		input: {
-			requestDraftInitialization(binding, opts) {
-				draftInits.push({ binding, opts });
-				return "applied";
-			},
-		},
 	};
 	ctx.get = (name) => ctx[name];
 
@@ -362,21 +351,29 @@ test("Fork creates a real forked conversation via sessions.fork, opens it, and p
 	};
 
 	const nodes = walk(dock.component({ t: ctx.locale.bind("dsh-btw"), sessionId: "s-main" }));
+	const followUpBtn = nodes.find((n) => n.type === "button" && n.children?.includes("Follow up"));
+	assert.ok(followUpBtn, "Follow up button rendered on settled answer");
+	followUpBtn.props.onClick();
+	const withInput = walk(dock.component({ t: ctx.locale.bind("dsh-btw"), sessionId: "s-main" }));
+	assert.ok(withInput.some((n) => n.type === "textarea"), "Follow up opens inline textarea while keeping answer visible");
+
 	const forkBtn = nodes.find((n) => n.type === "button" && n.children?.includes("Fork"));
 	assert.ok(forkBtn && !forkBtn.props.disabled, "Fork button enabled after answer settles");
 
 	forkBtn.props.onClick();
-	await new Promise((r) => setImmediate(r));
+	await new Promise((r) => setTimeout(r, 20));
 
 	assert.equal(forkCalls.length, 1);
 	assert.equal(forkCalls[0].sessionId, "s-main");
 	assert.equal(forkCalls[0].increaseTitle, true);
+	const seedCall = rpcCalls.find((c) => c.method === "btw/seedFork");
+	assert.ok(seedCall, "seedFork RPC called for forked session");
+	assert.equal(seedCall.payload.sessionId, "s-forked-1");
+	assert.equal(seedCall.payload.question, "explain config");
+	assert.equal(seedCall.payload.answer, "ok");
 	assert.deepEqual(openedSessions, ["s-forked-1"]);
-	assert.equal(draftInits.length, 1);
-	assert.equal(draftInits[0].binding, childBinding);
-	assert.match(draftInits[0].opts.prompt, /explain config/);
-	assert.match(draftInits[0].opts.prompt, /ok/);
-	assert.equal(dock.component({ t: ctx.locale.bind("dsh-btw"), sessionId: "s-main" }), null);
+	assert.equal(dock.component({ t: ctx.locale.bind("dsh-btw"), sessionId: "s-forked-1" }), null);
+	assert.ok(dock.component({ t: ctx.locale.bind("dsh-btw"), sessionId: "s-main" }), "original btw card stays open on original session");
 
 	ctx._meta.disposeAll();
 });

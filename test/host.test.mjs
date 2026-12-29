@@ -98,13 +98,14 @@ async function waitForDone(host, jobId) {
 	assert.fail(`job ${jobId} did not settle`);
 }
 
-test("registers /api/btw/{ask,askPoll,askCancel} and injects sessions", () => {
+test("registers /api/btw/{ask,askPoll,askCancel,seedFork} and injects sessions", () => {
 	assert.deepEqual(inject, ["llm", "agentDefaultModel", "connection", "sessions"]);
 	const host = createFakeHost();
 	assert.deepEqual([...host.routes.keys()].sort(), [
 		"/api/btw/ask",
 		"/api/btw/askCancel",
 		"/api/btw/askPoll",
+		"/api/btw/seedFork",
 	]);
 	host.dispose();
 	assert.equal(host.routes.size, 0);
@@ -317,6 +318,39 @@ test("askCancel and ctx.fiber.signal abort in-flight streams", async () => {
 		await host.rpc("ask", { question: "slow 2" });
 		host.fiberAc.abort();
 		assert.equal(abortCount, 2);
+	} finally {
+		host.dispose();
+	}
+});
+
+test("/api/btw/seedFork appends a completed Q&A turn into the forked session log", async () => {
+	const appended = [];
+	const host = createFakeHost({
+		sessions: {
+			"sess-fork-1": {
+				snapshotEvents: () => [{ type: "turn/start", data: { turn: 3 } }],
+				append(type, data, opts) { appended.push({ type, data, opts }); },
+			},
+		},
+	});
+	try {
+		const res = await host.rpc("seedFork", {
+			sessionId: "sess-fork-1",
+			question: "what broke?",
+			answer: "Missing tool-registry-ptc",
+			selection: { provider: "opencode-go", model: "deepseek-v4.1-flash" },
+		});
+		assert.deepEqual(res, { ok: true, value: { turn: 4 } });
+		assert.deepEqual(appended.map((e) => e.type), [
+			"turn/start", "step/start", "user/message", "assistant/message", "step/end", "turn/end",
+		]);
+		assert.equal(appended[2].data.content[0].text, "what broke?");
+		assert.deepEqual(appended[2].opts, { surfaceOp: "append" });
+		assert.equal(appended[3].data.message.content[0].text, "Missing tool-registry-ptc");
+		assert.deepEqual(appended[3].data.message.source, {
+			kind: "model", provider: "opencode-go", model: "deepseek-v4.1-flash",
+		});
+		assert.deepEqual(appended[5].data, { turn: 4, reason: { kind: "completed" } });
 	} finally {
 		host.dispose();
 	}
