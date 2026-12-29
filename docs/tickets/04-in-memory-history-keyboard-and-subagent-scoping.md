@@ -4,7 +4,7 @@
 **Depends on:** Ticket 03
 
 ## Scope
-1. **Pure state & keyboard reducer (`lib/btw-state.js` or shared pure module):**
+1. **Pure state & keyboard reducer (inside `lib/client.js`, exposed via `_state` for zero-build Seam 2 testing):**
    - Maintain per-`sessionId` in-memory `/btw` exchange history (cap 20 per session/subagent transcript; nothing persisted to disk).
    - Track active index, visible recent list (up to 5 dimmed questions above the current answer), and overlay open/closed state.
    - Implement keyboard transitions when overlay is open:

@@ -25,6 +25,8 @@ function loadClientPlugin({ withPrimitives = true } = {}) {
 		},
 		setInterval,
 		clearInterval,
+		setTimeout,
+		clearTimeout,
 		Promise,
 		Map,
 		Set,
@@ -32,6 +34,7 @@ function loadClientPlugin({ withPrimitives = true } = {}) {
 		Object,
 		Array,
 		String,
+		Math,
 		JSON,
 		RegExp,
 	};
@@ -66,8 +69,8 @@ function createClientCtx() {
 	const slashSources = [];
 	const registeredSlots = [];
 	const locales = {};
-
 	const disposers = [];
+
 	const ctx = {
 		locale: {
 			register(ns, dict) { locales[ns] = dict; return () => {}; },
@@ -121,6 +124,7 @@ test("client registers /btw inputTriggers slash source, dock panel, and btw chip
 		registeredSlots.map((s) => `${s.meta.name}:${s.meta.id}`),
 		["conversation.input.dock:btw-ask", "conversation.input.right:btw-trigger"],
 	);
+	ctx._meta.disposeAll();
 });
 
 test("package.json injects input-trigger & ui-primitives and drops unused ui-commands", () => {
@@ -131,7 +135,7 @@ test("package.json injects input-trigger & ui-primitives and drops unused ui-com
 	assert.equal(inj.includes("@deepseek-ai/dsh-client-ui-commands"), false);
 });
 
-test("slash source claims /btw in composer, renders Fork + MarkdownText, and cancels cleanly via stopAsk", async () => {
+test("slash source claims /btw in composer, renders Fork + Stop, and cancels cleanly via stopAsk", async () => {
 	const { plugin, MarkdownText } = loadClientPlugin();
 	const { ctx, rpcCalls, slashSources } = createClientCtx();
 	plugin.apply(ctx);
@@ -155,6 +159,7 @@ test("slash source claims /btw in composer, renders Fork + MarkdownText, and can
 	assert.equal(rpcCalls[0].method, "btw/ask");
 	assert.equal(rpcCalls[0].payload.question, "what is the config file?");
 	assert.equal(rpcCalls[0].payload.sessionId, "s-main");
+	assert.equal(rpcCalls[0].payload.history.length, 0);
 	assert.equal("transcript" in rpcCalls[0].payload, false);
 
 	const { registeredSlots, disposeAll } = ctx._meta;
@@ -175,19 +180,97 @@ test("slash source claims /btw in composer, renders Fork + MarkdownText, and can
 	assert.ok(nodes.some((n) => n.type === "button" && n.children?.includes("Fork")), "Fork button rendered");
 	const stopBtn = nodes.find((n) => n.type === "button" && n.children?.includes("Stop"));
 	assert.ok(stopBtn, "Stop button rendered while asking");
+	assert.equal(nodes.some((n) => n.type === "textarea"), false, "no textarea inside answering card");
 
-	// Wait one tick for rpc("ask") to attach jobId, then click Stop -> triggers askCancel
+	// Subagent transcript does not see main session's active card
+	assert.equal(dock.component({ t: ctx.locale.bind("dsh-btw"), sessionId: "s-sub-1" }), null);
+
 	await new Promise((r) => setImmediate(r));
 	stopBtn.props.onClick();
 	assert.ok(rpcCalls.some((c) => c.method === "btw/askCancel" && c.payload.jobId === "j1"), "Stop triggers askCancel");
 
-	// Close button hides dock
 	const afterStop = walk(dock.component({ t: ctx.locale.bind("dsh-btw"), sessionId: "s-main" }));
 	const closeBtn = afterStop.find((n) => n.type === "button" && n.props?.className === "dsh-btw-x");
 	closeBtn.props.onClick();
 	assert.equal(dock.component({ t: ctx.locale.bind("dsh-btw"), sessionId: "s-main" }), null);
 
-	// Reopen bare /btw when idle after a completed answer renders MarkdownText
 	assert.equal(typeof MarkdownText, "function");
 	disposeAll();
+});
+
+// ── Seam 2: Pure client history & keyboard reducer tests ────────────
+
+test("Seam 2: ring cap at 20 per sessionId, 5 dimmed visible rows, and main vs subagent isolation", () => {
+	const { plugin } = loadClientPlugin();
+	const { pushExchange, clearSessionHistory, stepIndex, dimmedBefore, replayHistoryOf } = plugin._state;
+
+	let hist = {};
+	for (let i = 1; i <= 25; i++) {
+		hist = pushExchange(hist, "s-main", { question: `q${i}`, answer: `a${i}`, error: null });
+	}
+	hist = pushExchange(hist, "s-sub", { question: "sub-q1", answer: "sub-a1", error: null });
+	hist = pushExchange(hist, "s-sub", { question: "sub-err", answer: "", error: "boom" });
+
+	assert.equal(hist["s-main"].length, 20);
+	assert.equal(hist["s-main"][0].question, "q6");
+	assert.equal(hist["s-main"][19].question, "q25");
+
+	// Subagent history is isolated
+	assert.equal(hist["s-sub"].length, 2);
+	const subReplay = replayHistoryOf(hist, "s-sub");
+	assert.equal(subReplay.length, 1);
+	assert.equal(subReplay[0].question, "sub-q1");
+
+	// Up to 5 dimmed questions above active index
+	const dimmed = dimmedBefore(hist["s-main"], 19);
+	assert.equal(dimmed.length, 5);
+	assert.deepEqual(Array.from(dimmed, (d) => d.question), ["q20", "q21", "q22", "q23", "q24"]);
+	assert.equal(dimmedBefore(hist["s-main"], 2).length, 2);
+
+	// Step bounds
+	assert.equal(stepIndex(hist["s-main"], 19, 1), 19);
+	assert.equal(stepIndex(hist["s-main"], 19, -1), 18);
+	assert.equal(stepIndex(hist["s-main"], 0, -1), 0);
+
+	// Clear only clears target session
+	hist = clearSessionHistory(hist, "s-main");
+	assert.equal(hist["s-main"], undefined);
+	assert.equal(hist["s-sub"].length, 2);
+});
+
+test("Seam 2: keyboard contract (dismiss, scroll, step, copy, clear, fork) and EN/ZH parity", () => {
+	const { plugin } = loadClientPlugin();
+	const { keyAction, EN, ZH } = plugin._state;
+
+	const settled = { hasAnswer: true, canFork: true };
+	const streaming = { hasAnswer: false, canFork: false };
+
+	assert.equal(keyAction({ key: " " }, settled).type, "dismiss");
+	assert.equal(keyAction({ key: "Enter" }, settled).type, "dismiss");
+	assert.equal(keyAction({ key: "Escape" }, settled).type, "dismiss");
+
+	assert.equal(keyAction({ key: "ArrowUp" }, settled).delta, -1);
+	assert.equal(keyAction({ key: "ArrowDown" }, settled).delta, 1);
+
+	assert.equal(keyAction({ key: "ArrowLeft", shiftKey: true }, settled).delta, -1);
+	assert.equal(keyAction({ key: "[" }, settled).delta, -1);
+	assert.equal(keyAction({ key: "Tab", shiftKey: true }, settled).delta, -1);
+
+	assert.equal(keyAction({ key: "ArrowRight", shiftKey: true }, settled).delta, 1);
+	assert.equal(keyAction({ key: "]" }, settled).delta, 1);
+	assert.equal(keyAction({ key: "Tab", shiftKey: false }, settled).delta, 1);
+
+	assert.equal(keyAction({ key: "c" }, settled).type, "copy");
+	assert.equal(keyAction({ key: "c" }, streaming), null);
+	assert.equal(keyAction({ key: "x" }, settled).type, "clear");
+	assert.equal(keyAction({ key: "f" }, settled).type, "fork");
+	assert.equal(keyAction({ key: "f" }, streaming), null);
+
+	// Modifiers and IME composition are ignored
+	assert.equal(keyAction({ key: "c", metaKey: true }, settled), null);
+	assert.equal(keyAction({ key: "x", ctrlKey: true }, settled), null);
+	assert.equal(keyAction({ key: "Enter", isComposing: true }, settled), null);
+
+	// EN and ZH dictionaries have identical key sets
+	assert.deepEqual(Object.keys(EN).sort(), Object.keys(ZH).sort());
 });
