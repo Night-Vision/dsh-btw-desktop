@@ -1,70 +1,93 @@
 # dsh-btw
 
-Side questions and temporary chat for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh), adapted for DSH Desktop. Neither enters the main session history.
+Ephemeral `/btw` side questions for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) Desktop `v0.4.x`. Ask quick side questions while the main agent keeps running—with full conversation and tool-output context, warm KV prompt cache, rendered Markdown, multi-turn follow-ups, and one-click conversation forking—without polluting the main session history.
 
-Fork of [iluluyu/dsh-btw](https://github.com/iluluyu/dsh-btw), the DSH Web plugin, adapted for Desktop. See [Credits](#credits).
+Fork of [iluluyu/dsh-btw](https://github.com/iluluyu/dsh-btw) (MIT), rebuilt for DSH Desktop `v0.4.x` with 1:1 Claude Code `/btw` behavior. See [Credits](#credits).
 
 ## Features
 
-- **`/btw` side question**: ask one question while the main task keeps running. The answer sits in a temporary panel above the composer, and Esc closes it. Open it with the `btw` chip next to Send, with `/btw` in the `/` menu, or by typing `/btw your question` in the composer.
-  - It sees the recent conversation as plain text: the last 14 messages, each cut to 1,600 characters. It does not see tool output or file contents.
-  - That text and your question go to the model selected in the current chat. If a request fails, the error names the provider and model that were used.
-- **Temporary chat**: a separate chat in a tab in the right side window, opened from the entry at the top right of the session or from the Start page. It has no parent context, its working directory is the current project, and it is burned when you close the tab. A "Thinking…" bubble shows between sending a message and the reply.
-  - **It can act on your project.** The child agent has shell and file tools in the project folder, with the workspace-write sandbox. Approvals are off, so anything that would need approval is refused automatically. Its instructions tell it to stay read-only unless you ask otherwise, but that is an instruction, not a lock.
-- **Follows the DSH language**: English and Chinese, switching live with Settings, General, Language. Any other language falls back to English.
+- **Native `/btw` composer flow**: Type `/btw <question>` directly in the main chat composer (or click the `btw` chip beside Send). On Enter, the transient overlay card opens above the composer while the main task continues uninterrupted.
+- **Full live context & KV cache reuse**: Reads the active session's live derived messages (including tool calls and tool outputs), request header, and `toolHistory` directly on the host, trimming any dangling mid-turn tool calls so `/btw` works safely while tools are running and reuses the prompt cache.
+- **Rendered Markdown**: Uses DSH's native `MarkdownText` component (tables, fenced code blocks, inline code, and automatic dark/light theme tokens).
+- **Multi-turn follow-ups & per-session history**: Click **Follow up** (or press `r`) to ask follow-up side questions in the same overlay. Keeps up to 20 Q&A exchanges per session in memory, shows up to 5 dimmed prior questions above the active answer, and restores the latest answer on bare `/btw` or clicking the `btw` chip.
+- **Fork into a real conversation**: Click **Fork** (or press `f`) to fork the current session into a new top-level conversation, seed the `/btw` Q&A thread up to the active entry as real turns below inherited history, and switch to it while leaving the original `/btw` card intact on the parent session.
+- **Subagent transcript scoping**: Running `/btw` while viewing a subagent transcript scopes context, history, and the overlay card to that subagent's `sessionId`.
+- **Follows DSH language**: English and Chinese, switching live with Settings → General → Language (other locales fall back to English).
+
+### Overlay keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| `Space` / `Enter` / `Esc` | Dismiss overlay (returns focus to composer) |
+| `↑` / `↓` | Scroll answer |
+| `Shift+←` / `Shift+→` · `[` / `]` · `Tab` / `Shift+Tab` | Step through `/btw` history |
+| `r` | Open inline follow-up input |
+| `c` | Copy active answer |
+| `x` | Clear `/btw` history for current session |
+| `f` | Fork current conversation with `/btw` history |
 
 ## Install
 
-1. Launch DSH Desktop once so its profile exists, then quit it completely.
-2. Run the CLI that ships with the app, so the plugin is installed against the same core the app runs. On macOS:
+1. Launch DSH Desktop once so its `desktop` profile exists, then quit it completely.
+2. Install using the CLI bundled inside DSH Desktop (so the plugin installs against the same core the app runs):
 
+**macOS:**
 ```sh
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add github:Night-Vision/dsh-btw-desktop
 ```
 
+**Windows (PowerShell):**
+```powershell
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add github:Night-Vision/dsh-btw-desktop
+```
+
+**Linux:**
+```sh
+"/path/to/deepseek-harness/resources/runtime/cli/bin/dsh" plugin --profile desktop add github:Night-Vision/dsh-btw-desktop
+```
+
 3. Reopen DSH Desktop.
 
-On Windows the same folder holds `dsh.cmd` (`resources\runtime\cli\bin\dsh.cmd`) inside the app's install directory.
+To install from a local clone, pass the local path instead of `github:...` (e.g. `add /path/to/dsh-btw-desktop` or `add .`). To update an existing install, quit Desktop, run `remove`, then `add` again:
 
-To install from a local clone, use `add file:/absolute/path/to/plugin`, or `add .` from the plugin directory (relative paths are anchored to the invoking directory). To update a local install, run `remove` first and then `add` again, otherwise the old copy stays.
-
-Uninstall: `dsh plugin --profile desktop remove dsh-btw` (with the app quit).
+```sh
+dsh plugin --profile desktop remove dsh-btw
+```
 
 ## Status
 
-| Feature | In DSH Desktop (macOS, by hand) | In a test instance | Not checked |
+| Feature | DSH Desktop (macOS, manual) | Automated (`node --test`) | Notes |
 |---|---|---|---|
-| `/btw` side question | Answers from the current conversation using that chat's model | `/` menu entry and panel in English and Chinese | `/` menu entry in Chinese |
-| Temporary chat | Side tab opens, question gets the Thinking bubble, reply comes back | Mock model: both entry points, reply with persona and tools, reopening, error for an unknown model, session cleanup on close | A temporary chat that edits files |
-| Language follow | | Header button, side tab, Start-page card and `/btw` panel switch live between English and Chinese | |
-| Windows | | | Everything. A [test plan](https://github.com/Night-Vision/dsh-btw-desktop/blob/windows-compat/docs/superpowers/plans/2026-10-24-windows-linux-compat.md) is on the `windows-compat` branch. |
-| Linux | | | Everything |
-
-Runs on DeepSeek Harness 0.2.1-rc.2, the core the desktop app ships. The host serves its RPC as exact fetch routes under `/api/btw/*`, because that core allows a single RPC interceptor on `/api` (API Gateway's) and a second one crashes the app at startup. The temporary chat is a right-sidebar page type (`sidebarRightTabs`), and every slot goes through `slots.inject`.
+| `/btw <question>` composer flow & overlay | Verified on `0.4.0-rc.1` & `0.4.0-rc.2` | Covered | Stays in composer while typing; overlay opens on submit |
+| Full session context, tool outputs & KV cache | Verified on `0.4.0-rc.1` & `0.4.0-rc.2` | Covered | Trims dangling mid-turn tool calls; `98%` cache hit observed |
+| Native `MarkdownText` (tables, code, theme) | Verified on `0.4.0-rc.1` & `0.4.0-rc.2` | Covered | Renders tables and code cleanly in dark theme |
+| Multi-turn `Follow up` (`r`) & history ring | Verified on `0.4.0-rc.1` & `0.4.0-rc.2` | Covered | Replays up to 20 turns per session; shows up to 5 dimmed prior questions |
+| Native conversation `Fork` (`f`) | Verified on `0.4.0-rc.2` | Covered | Creates top-level fork, seeds full `/btw` Q&A thread up to active entry, keeps parent card open |
+| Overlay keyboard shortcuts & EN/ZH parity | | Covered | Pure reducer & dictionary parity verified in `test/client.test.mjs` |
+| Subagent transcript scoping | | Covered | Per-`sessionId` isolation verified in host & client tests |
+| Windows & Linux | | Covered (pure JS, zero OS-specific code) | No POSIX shell or filesystem calls; not yet hand-tested on Windows/Linux |
 
 ## Requirements
 
-- A model: `/btw` and temporary chat use the model selected in the current chat. If the chat has none, they use the default model from DSH settings, and report "no default model configured" when there is neither.
-- DSH Desktop 0.2.1-rc.2. Other versions are untested.
-
-## Known limitations
-
-- Answers are plain text; markdown is not rendered.
-- Temporary chat replies appear when the turn finishes, not token by token.
-- One temporary chat at a time, shared across sessions.
-- The plugin adds an agent preset named `btw-temp`, which shows up under Settings, Agent presets.
-- If you close the temporary chat tab while it is still opening, its session folder is removed on the next open or when DSH exits.
+- **DSH Desktop `0.4.0-rc.1` or `0.4.0-rc.2`** (tested on `0.4.0-rc.1` and `0.4.0-rc.2`).
+- **A configured model**: `/btw` uses the model selected in the current chat, falling back to the default model in DSH settings.
 
 ## Development
 
-- `npm run check` runs a syntax check on both halves.
-- `lib/index.js` is the host half (RPC routes, side-question calls, the temporary chat's child agent). `lib/client.js` is the browser half, hand-written with no build step. `cordis.yml` loads the plugin and declares the `btw-temp` preset.
-- To test without touching your real profile, point `DSH_HOME` at a scratch folder, install the plugin there with the app's CLI, serve a web profile on a local port, and use a local OpenAI-compatible mock as the model.
+Zero runtime dependencies and zero build step—`lib/index.js` (host) and `lib/client.js` (browser, `window.__ModuleLoader__` format) ship directly.
+
+```sh
+npm run check   # node --check lib/index.js && node --check lib/client.js
+npm test        # node --test (host + client + pure reducer tests)
+```
+
+- `lib/index.js`: Host plugin registering `/api/btw/{ask,askPoll,askCancel,seedFork}` over Cordis `connection`, reusing live session context via `ctx.sessions.get(sessionId)`.
+- `lib/client.js`: Browser plugin registering the `/btw` `inputTriggers` slash source, `conversation.input.dock` overlay card, `conversation.input.right` chip, and inline history/keyboard state.
+- `cordis.yml`: Single-row plugin registration for DSH Desktop/Web.
 
 ## Credits
 
-- [iluluyu/dsh-btw](https://github.com/iluluyu/dsh-btw): the original DSH Web plugin this is forked from (MIT).
-- `dsh-incognito`: the pattern for the disposable temporary chat, adapted here to use the current project folder and the session-cleanup rules described above.
+- [iluluyu/dsh-btw](https://github.com/iluluyu/dsh-btw): Original DSH Web plugin this repository is forked from (MIT).
 
 ## License
 
