@@ -12,13 +12,11 @@ function createFakeHost(opts = {}) {
 		yield { type: "finish", reason: { kind: "stop" } };
 	});
 	const sessionMap = new Map(Object.entries(opts.sessions ?? {}));
-	const agentMap = new Map(Object.entries(opts.agents ?? {}));
 	const fiberAc = new AbortController();
 
 	const routes = new Map();
 	const disposers = [];
 	const streamCalls = [];
-	const forkCalls = [];
 
 	const services = {
 		llm: {
@@ -45,12 +43,6 @@ function createFakeHost(opts = {}) {
 				return sessionMap.get(id);
 			},
 		},
-		agents: {
-			get(id) {
-				return agentMap.get(id);
-			},
-		},
-		...(opts.subagents !== undefined ? { subagents: opts.subagents(forkCalls) } : {}),
 	};
 
 	const ctx = {
@@ -94,7 +86,7 @@ function createFakeHost(opts = {}) {
 		for (const d of disposers.splice(0)) d();
 	}
 
-	return { routes, streamCalls, forkCalls, fiberAc, post, rpc, dispose };
+	return { routes, streamCalls, fiberAc, post, rpc, dispose };
 }
 
 async function waitForDone(host, jobId) {
@@ -106,14 +98,13 @@ async function waitForDone(host, jobId) {
 	assert.fail(`job ${jobId} did not settle`);
 }
 
-test("registers /api/btw/{ask,askPoll,askCancel,fork} and injects sessions", () => {
+test("registers /api/btw/{ask,askPoll,askCancel} and injects sessions", () => {
 	assert.deepEqual(inject, ["llm", "agentDefaultModel", "connection", "sessions"]);
 	const host = createFakeHost();
 	assert.deepEqual([...host.routes.keys()].sort(), [
 		"/api/btw/ask",
 		"/api/btw/askCancel",
 		"/api/btw/askPoll",
-		"/api/btw/fork",
 	]);
 	host.dispose();
 	assert.equal(host.routes.size, 0);
@@ -331,52 +322,4 @@ test("askCancel and ctx.fiber.signal abort in-flight streams", async () => {
 	}
 });
 
-test("/api/btw/fork spawns a forked background subagent and maps errors cleanly", async () => {
-	const parentAgent = { id: "sess-main" };
-	const host = createFakeHost({
-		agents: { "sess-main": parentAgent },
-		subagents: (calls) => ({
-			getProvider(name) { return name === "fork" ? { name: "fork", inheritsParentContext: true } : undefined; },
-			async startActivation(spec) {
-				spec.signal.throwIfAborted();
-				calls.push(spec);
-				if (spec.label.includes("limit")) {
-					const err = new Error("too many subagents");
-					err.code = "ACTIVATION_LIMIT_REACHED";
-					throw err;
-				}
-				return { name: "fork-1" };
-			},
-		}),
-	});
-	try {
-		const okRes = await host.rpc("fork", {
-			sessionId: "sess-main",
-			question: "fix the config override",
-			answer: "Update cordis.patch.yml",
-			selection: { provider: "opencode-go", model: "deepseek-v4.1-flash", reasoningEffort: "high" },
-		});
-		assert.deepEqual(okRes, { ok: true, value: { name: "fork-1" } });
-		assert.equal(host.forkCalls.length, 1);
-		assert.equal(host.forkCalls[0].provider, "fork");
-		assert.equal(host.forkCalls[0].parent, parentAgent);
-		assert.equal(host.forkCalls[0].delivery, "parent");
-		assert.deepEqual(host.forkCalls[0].agentOptions, {
-			provider: "opencode-go",
-			model: "deepseek-v4.1-flash",
-			reasoningEffort: "high",
-		});
-		assert.match(host.forkCalls[0].prompt[0].text, /fix the config override/);
-		assert.match(host.forkCalls[0].prompt[0].text, /Update cordis\.patch\.yml/);
 
-		const limitRes = await host.rpc("fork", { sessionId: "sess-main", question: "hit limit", answer: "a" });
-		assert.equal(limitRes.ok, false);
-		assert.equal(limitRes.error.message, "btw.forkFailed|ACTIVATION_LIMIT_REACHED");
-
-		const missingParent = await host.rpc("fork", { sessionId: "sess-unknown", question: "q", answer: "a" });
-		assert.equal(missingParent.ok, false);
-		assert.equal(missingParent.error.message, "btw.forkFailed|btw.forkUnavailable");
-	} finally {
-		host.dispose();
-	}
-});
