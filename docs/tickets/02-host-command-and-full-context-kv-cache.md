@@ -1,7 +1,14 @@
-# Ticket 02: Host `/btw` Command, Full Session Context & KV Cache Prefix Reuse
+# Ticket 02: Host Full Session Context, KV Cache Prefix Reuse & Unload Lifecycle
 
 **Spec:** `docs/specs/2026-12-28-btw-v04-parity.md`
 **Depends on:** Ticket 01
+
+## Verified `0.4.0-rc.1` Runtime Notes (from `app.asar` + Desktop smoke)
+- **OpenCode Go verification (`4b93ade`):** Forwarding `sessionId` into `llm.stream(opts)` fixed `400 MissingSessionID` (`x-opencode-session`) and improved response latency on `opencode-go/*`.
+- **Full context + KV cache:** `ctx.sessions.get(sessionId)` returns the live `Session` (main or subagent). `session.deriveMessages()`, `session.requestHeader()`, and `session.toolHistory()` yield the exact message prefix, config, and tool definitions `dsh-agent-loop` sends to `llm.stream()`.
+- **Why `/btw` stays off `ctx.commands.execute`:** `dsh-commands` unconditionally appends `command/run` and `command/done` to `agent.session` even with `recordInput: false`. Submitting via `/api/btw/ask` keeps **zero** events in the session log and avoids mid-turn append contention.
+- **Mid-turn safety:** If `deriveMessages()` ends on an assistant tool-call turn whose tool results are not all committed yet, trim back before that assistant message so providers never reject orphan tool calls.
+- **Unload lifecycle:** `ctx.fiber?.signal` (Cordis `0.4.x`) aborts in-flight jobs alongside `ctx.effect`.
 
 ## Scope
 1. **Host slash command (`lib/index.js`):**
