@@ -254,6 +254,7 @@ test("routes subagent sessionId to subagent log and replays up to 20 prior /btw 
 		assert.deepEqual(req.messages[0], subMsg);
 		assert.match(req.messages[1].content[0].text, /q6$/);
 		assert.equal(req.messages[2].content[0].text, "a6");
+		assert.deepEqual(req.messages[2].source, { kind: "model", provider: "deepseek", model: "deepseek-chat" });
 		assert.match(req.messages[39].content[0].text, /q25$/);
 		assert.equal(req.messages[40].content[0].text, "a25");
 		assert.match(req.messages[41].content[0].text, /final q$/);
