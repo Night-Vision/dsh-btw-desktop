@@ -1,7 +1,7 @@
 {
   "name": "dsh-btw",
   "version": "0.0.4",
-  "description": "Side questions (/btw) and ephemeral temporary chat for DeepSeek Harness (dsh) — ask without interrupting the main agent, dispose without traces",
+  "description": "Side questions (/btw) for DeepSeek Harness (dsh) — ask without interrupting the main agent, dispose without traces",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -17,7 +17,8 @@
   ],
   "scripts": {
     "prepublishOnly": "node --check lib/index.js && node --check lib/client.js",
-    "check": "node --check lib/index.js && node --check lib/client.js"
+    "check": "node --check lib/index.js && node --check lib/client.js",
+    "test": "node --test"
   },
   "repository": {
     "type": "git",
@@ -32,8 +33,7 @@
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-runtime",
         "@deepseek-ai/dsh-client-ui-commands",
-        "@deepseek-ai/dsh-client-ui-layout",
-        "@deepseek-ai/dsh-client-ui-sidebar-right"
+        "@deepseek-ai/dsh-client-ui-layout"
       ],
       "platform": "web"
     }
@@ -46,8 +46,7 @@
     "deepseek-harness",
     "deepseek",
     "btw",
-    "side-question",
-    "temporary-chat"
+    "side-question"
   ],
   "license": "MIT",
   "author": "iluluyu"
