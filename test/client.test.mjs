@@ -338,6 +338,8 @@ test("Fork seeds Q&A into forked conversation, keeps original btw open, and Foll
 	plugin.apply(ctx);
 	await slashSources[0].matchEnter({ sessionId: "s-main" }, "/btw explain config").claim.submit("explain config");
 	await new Promise((r) => setTimeout(r, 300));
+	await slashSources[0].matchEnter({ sessionId: "s-main" }, "/btw add 789").claim.submit("add 789");
+	await new Promise((r) => setTimeout(r, 300));
 
 	const dock = registeredSlots.find((s) => s.meta.id === "btw-ask");
 	const walk = (root) => {
@@ -369,8 +371,10 @@ test("Fork seeds Q&A into forked conversation, keeps original btw open, and Foll
 	const seedCall = rpcCalls.find((c) => c.method === "btw/seedFork");
 	assert.ok(seedCall, "seedFork RPC called for forked session");
 	assert.equal(seedCall.payload.sessionId, "s-forked-1");
-	assert.equal(seedCall.payload.question, "explain config");
-	assert.equal(seedCall.payload.answer, "ok");
+	assert.deepEqual(JSON.parse(JSON.stringify(seedCall.payload.entries)), [
+		{ question: "explain config", answer: "ok" },
+		{ question: "add 789", answer: "ok" },
+	]);
 	assert.deepEqual(openedSessions, ["s-forked-1"]);
 	assert.equal(dock.component({ t: ctx.locale.bind("dsh-btw"), sessionId: "s-forked-1" }), null);
 	assert.ok(dock.component({ t: ctx.locale.bind("dsh-btw"), sessionId: "s-main" }), "original btw card stays open on original session");

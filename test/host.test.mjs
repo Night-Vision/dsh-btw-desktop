@@ -324,7 +324,7 @@ test("askCancel and ctx.fiber.signal abort in-flight streams", async () => {
 	}
 });
 
-test("/api/btw/seedFork appends a completed Q&A turn into the forked session log", async () => {
+test("/api/btw/seedFork appends all btw Q&A turns into the forked session log", async () => {
 	const appended = [];
 	const host = createFakeHost({
 		sessions: {
@@ -337,21 +337,23 @@ test("/api/btw/seedFork appends a completed Q&A turn into the forked session log
 	try {
 		const res = await host.rpc("seedFork", {
 			sessionId: "sess-fork-1",
-			question: "what broke?",
-			answer: "Missing tool-registry-ptc",
+			entries: [
+				{ question: "table 123/456", answer: "| 123 | 456 |" },
+				{ question: "add 789", answer: "| 123 | 456 | 789 |" },
+			],
 			selection: { provider: "opencode-go", model: "deepseek-v4.1-flash" },
 		});
-		assert.deepEqual(res, { ok: true, value: { turn: 4 } });
-		assert.deepEqual(appended.map((e) => e.type), [
-			"turn/start", "step/start", "user/message", "assistant/message", "step/end", "turn/end",
-		]);
-		assert.equal(appended[2].data.content[0].text, "what broke?");
-		assert.deepEqual(appended[2].opts, { surfaceOp: "append" });
-		assert.equal(appended[3].data.message.content[0].text, "Missing tool-registry-ptc");
-		assert.deepEqual(appended[3].data.message.source, {
+		assert.deepEqual(res, { ok: true, value: { turn: 5, count: 2 } });
+		assert.equal(appended.length, 12);
+		assert.equal(appended[2].data.content[0].text, "table 123/456");
+		assert.equal(appended[3].data.message.content[0].text, "| 123 | 456 |");
+		assert.deepEqual(appended[5].data, { turn: 4, reason: { kind: "completed" } });
+		assert.equal(appended[8].data.content[0].text, "add 789");
+		assert.equal(appended[9].data.message.content[0].text, "| 123 | 456 | 789 |");
+		assert.deepEqual(appended[9].data.message.source, {
 			kind: "model", provider: "opencode-go", model: "deepseek-v4.1-flash",
 		});
-		assert.deepEqual(appended[5].data, { turn: 4, reason: { kind: "completed" } });
+		assert.deepEqual(appended[11].data, { turn: 5, reason: { kind: "completed" } });
 	} finally {
 		host.dispose();
 	}
