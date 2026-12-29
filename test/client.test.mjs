@@ -127,13 +127,55 @@ test("client registers /btw inputTriggers slash source, dock panel, and btw chip
 	ctx._meta.disposeAll();
 });
 
-test("package.json injects input-trigger & ui-primitives, exposes primitives external, and drops ui-commands", () => {
+test("package.json injects input-trigger and drops ui-commands and redundant ui-primitives manifest entries", () => {
 	const pkg = JSON.parse(fs.readFileSync(path.resolve("package.json"), "utf8"));
 	const inj = pkg.dsh.client.inject;
 	assert.ok(inj.includes("@deepseek-ai/dsh-client-input-trigger"));
-	assert.ok(inj.includes("@deepseek-ai/dsh-client-ui-primitives"));
 	assert.equal(inj.includes("@deepseek-ai/dsh-client-ui-commands"), false);
-	assert.ok(pkg.dsh.client.external.includes("@deepseek-ai/dsh-client-ui-primitives/client"));
+	assert.equal(inj.includes("@deepseek-ai/dsh-client-ui-primitives"), false);
+	assert.equal(pkg.dsh.client.external, undefined);
+});
+
+test("MarkdownText wrapped in React.memo (typeof === 'object' with $$typeof) is accepted and rendered", async () => {
+	const src = fs.readFileSync(path.resolve("lib/client.js"), "utf8");
+	let loaded = null;
+	const sandbox = {
+		window: { __ModuleLoader__: { load(def) { loaded = def; } } },
+		document: { querySelector: () => null, createElement: () => ({ dataset: {}, textContent: "" }), head: { appendChild() {} } },
+		setInterval, clearInterval, setTimeout, clearTimeout, Promise, Map, Set, Error, Object, Array, String, Math, JSON, RegExp, Symbol,
+	};
+	vm.runInNewContext(src, sandbox, { filename: "lib/client.js" });
+
+	const memoMarkdownText = { $$typeof: Symbol.for("react.memo"), type: (props) => props };
+	const fakeReact = {
+		createElement(type, props, ...children) { return { type, props, children }; },
+		useEffect() {},
+		useLayoutEffect() {},
+		useRef(v) { return { current: v }; },
+		useState(v) { return [v, () => {}]; },
+		useReducer(_r, v) { return [v, () => {}]; },
+	};
+	const plugin = loaded.factory((id) => {
+		if (id === "react") return fakeReact;
+		if (id === "@deepseek-ai/dsh-client-ui-primitives") return { MarkdownText: memoMarkdownText };
+		throw new Error(`unexpected require: ${id}`);
+	});
+
+	const { ctx, slashSources } = createClientCtx();
+	plugin.apply(ctx);
+	await slashSources[0].matchEnter({ sessionId: "s-md" }, "/btw table").claim.submit("table");
+	await new Promise((r) => setTimeout(r, 300));
+
+	const dock = ctx._meta.registeredSlots.find((s) => s.meta.id === "btw-ask");
+	const tree = dock.component({ t: ctx.locale.bind("dsh-btw"), sessionId: "s-md" });
+	const nodes = [];
+	(function walk(n) {
+		if (!n || typeof n !== "object") return;
+		nodes.push(n);
+		if (Array.isArray(n.children)) n.children.forEach(walk);
+	})(tree);
+	assert.ok(nodes.some((n) => n.type === memoMarkdownText), "React.memo MarkdownText rendered instead of plain fallback");
+	ctx._meta.disposeAll();
 });
 
 test("slash source claims /btw in composer, renders Fork + Stop, and cancels cleanly via stopAsk", async () => {
