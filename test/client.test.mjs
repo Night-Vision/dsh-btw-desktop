@@ -54,7 +54,7 @@ function loadClientPlugin({ withPrimitives = true } = {}) {
 
 	const plugin = loaded.factory((id) => {
 		if (id === "react") return fakeReact;
-		if (id === "@deepseek-ai/dsh-client-ui-primitives/client") {
+		if (id === "@deepseek-ai/dsh-client-ui-primitives") {
 			if (!withPrimitives) throw new Error("not found");
 			return { MarkdownText };
 		}

@@ -6,11 +6,11 @@
 ## Scope
 1. **Host `/api/btw/fork` route (`lib/index.js`):**
    - Accept `{ sessionId, question, answer, selection }`.
-   - Fork the parent session at `latest-completed-turn` (or `latest-started` when appropriate) via `ctx.sessionController.forkSession(sessionId, plan)` / `ctx.subagents` (`@deepseek-ai/dsh-subagent-fork-in-process` / `agents.createFromData`).
-   - Seed the forked child with the parent's completed turns plus the `/btw` question and answer so it continues with full tool access and reports its result back to the parent session.
-   - Surface clear `btw.forkFailed|<detail>` errors if `subagents`/`sessionController` is unavailable or at `ACTIVATION_LIMIT_REACHED`.
-2. **Client `f` hotkey (`lib/client.js`):**
-   - Bind `f` on a settled `/btw` answer to call `/api/btw/fork`, show brief confirmation or error toast/inline status, and dismiss the overlay on success.
+   - Verified in `0.4.0-rc.1`: `dsh-subagent-fork-in-process` registers the `"fork"` provider (`inheritsParentContext: true`, `continuable: true`) on `ctx.subagents`, so a single `ctx.subagents.startActivation({ provider: "fork", label, parent: ctx.get("agents").get(sessionId), prompt, agentOptions, delivery: "parent" })` natively forks the parent's completed turns, seeds the `/btw` Q&A, runs with full tool access, and delivers results back to the parent session.
+   - Surface clear `btw.forkFailed|<detail>` errors if `subagents`/`agents`/parent/`fork` provider is unavailable or `startActivation` throws (e.g., `ACTIVATION_LIMIT_REACHED`).
+2. **Client `Fork` button & `f` hotkey (`lib/client.js`):**
+   - Wire both the `Fork` button and `f` hotkey on a settled `/btw` answer to call `/api/btw/fork`, show `Forking…` while pending, dismiss on success, and surface inline localized `btw.forkFailed` errors on failure.
+   - Also resolve `MarkdownText` from `@deepseek-ai/dsh-client-ui-primitives` (the exact `window.__ModuleLoader__` ID in `0.4.0-rc.1`) first before `/client` fallback.
 
 ## Test Seam
 - **Seam 1 (`test/host.test.mjs`):** Verify `/api/btw/fork` forks at the parent's completed turn, seeds the `/btw` Q&A, launches the background child, and maps `ACTIVATION_LIMIT_REACHED` / missing service to `btw.forkFailed`.
