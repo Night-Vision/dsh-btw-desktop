@@ -127,12 +127,13 @@ test("client registers /btw inputTriggers slash source, dock panel, and btw chip
 	ctx._meta.disposeAll();
 });
 
-test("package.json injects input-trigger & ui-primitives and drops unused ui-commands", () => {
+test("package.json injects input-trigger & ui-primitives, exposes primitives external, and drops ui-commands", () => {
 	const pkg = JSON.parse(fs.readFileSync(path.resolve("package.json"), "utf8"));
 	const inj = pkg.dsh.client.inject;
 	assert.ok(inj.includes("@deepseek-ai/dsh-client-input-trigger"));
 	assert.ok(inj.includes("@deepseek-ai/dsh-client-ui-primitives"));
 	assert.equal(inj.includes("@deepseek-ai/dsh-client-ui-commands"), false);
+	assert.ok(pkg.dsh.client.external.includes("@deepseek-ai/dsh-client-ui-primitives/client"));
 });
 
 test("slash source claims /btw in composer, renders Fork + Stop, and cancels cleanly via stopAsk", async () => {

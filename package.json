@@ -36,6 +36,9 @@
         "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-ui-primitives"
       ],
+      "external": [
+        "@deepseek-ai/dsh-client-ui-primitives/client"
+      ],
       "platform": "web"
     }
   },

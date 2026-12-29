@@ -338,6 +338,7 @@ test("/api/btw/fork spawns a forked background subagent and maps errors cleanly"
 		subagents: (calls) => ({
 			getProvider(name) { return name === "fork" ? { name: "fork", inheritsParentContext: true } : undefined; },
 			async startActivation(spec) {
+				spec.signal.throwIfAborted();
 				calls.push(spec);
 				if (spec.label.includes("limit")) {
 					const err = new Error("too many subagents");
