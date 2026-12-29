@@ -105,6 +105,15 @@ test("rejects malformed JSON and invalid client-request envelopes with 400", asy
 	}
 });
 
+async function waitForDone(host, jobId) {
+	for (let i = 0; i < 50; i++) {
+		const polled = await host.rpc("askPoll", { jobId });
+		if (!polled.ok || polled.value.done) return polled;
+		await new Promise((r) => setImmediate(r));
+	}
+	assert.fail(`job ${jobId} did not settle`);
+}
+
 test("validates empty question and missing model", async () => {
 	const host = createFakeHost({ defaultSelection: undefined });
 	try {
@@ -114,8 +123,7 @@ test("validates empty question and missing model", async () => {
 
 		const started = await host.rpc("ask", { question: "what?" });
 		assert.equal(started.ok, true);
-		await new Promise((r) => setTimeout(r, 10));
-		const polled = await host.rpc("askPoll", { jobId: started.value.jobId });
+		const polled = await waitForDone(host, started.value.jobId);
 		assert.equal(polled.ok, true);
 		assert.equal(polled.value.done, true);
 		assert.equal(polled.value.error, "btw.noDefaultModel");
@@ -124,18 +132,18 @@ test("validates empty question and missing model", async () => {
 	}
 });
 
-test("streams deltas via askPoll and respects session model override", async () => {
+test("streams deltas via askPoll, forwards sessionId, and respects session model override", async () => {
 	const host = createFakeHost();
 	try {
 		const started = await host.rpc("ask", {
 			question: "what config?",
 			transcript: "User: edit cordis.yml",
+			sessionId: "sess-abc-123",
 			selection: { provider: "custom", model: "dsv4.1", reasoningEffort: "high" },
 		});
 		assert.equal(started.ok, true);
-		await new Promise((r) => setTimeout(r, 10));
 
-		const polled = await host.rpc("askPoll", { jobId: started.value.jobId });
+		const polled = await waitForDone(host, started.value.jobId);
 		assert.deepEqual(polled, {
 			ok: true,
 			value: { text: "Hello world", done: true, error: null },
@@ -144,6 +152,19 @@ test("streams deltas via askPoll and respects session model override", async () 
 		assert.equal(host.streamCalls[0].provider, "custom");
 		assert.equal(host.streamCalls[0].model, "dsv4.1");
 		assert.equal(host.streamCalls[0].reasoningEffort, "high");
+		assert.equal(host.streamCalls[0].sessionId, "sess-abc-123");
+	} finally {
+		host.dispose();
+	}
+});
+
+test("falls back to jobId for llm.stream sessionId when sessionId is omitted", async () => {
+	const host = createFakeHost();
+	try {
+		const started = await host.rpc("ask", { question: "ping" });
+		await waitForDone(host, started.value.jobId);
+		assert.equal(host.streamCalls.length, 1);
+		assert.equal(host.streamCalls[0].sessionId, started.value.jobId);
 	} finally {
 		host.dispose();
 	}
@@ -157,8 +178,7 @@ test("surfaces stream error finish reason with [provider/model]", async () => {
 	});
 	try {
 		const started = await host.rpc("ask", { question: "ping" });
-		await new Promise((r) => setTimeout(r, 10));
-		const polled = await host.rpc("askPoll", { jobId: started.value.jobId });
+		const polled = await waitForDone(host, started.value.jobId);
 		assert.equal(polled.value.done, true);
 		assert.equal(polled.value.error, "rate limited [deepseek/deepseek-chat]");
 	} finally {
