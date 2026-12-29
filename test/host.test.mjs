@@ -261,18 +261,19 @@ test("routes subagent sessionId to subagent log and replays up to 20 prior /btw 
 	}
 });
 
-test("falls back to transcript + jobId when live session is absent or empty", async () => {
+test("falls back cleanly with jobId and direct question when live session is absent or empty", async () => {
 	const host = createFakeHost();
 	try {
 		const started = await host.rpc("ask", {
 			question: "ping",
-			transcript: "User: hello",
+			transcript: "legacy ignored",
 		});
 		await waitForDone(host, started.value.jobId);
 		const req = host.streamCalls[0];
 		assert.equal(req.sessionId, started.value.jobId);
 		assert.equal(typeof req.system, "string");
-		assert.match(req.messages[0].content[0].text, /<conversation>\nUser: hello\n<\/conversation>/);
+		assert.equal(req.messages.length, 1);
+		assert.equal(req.messages[0].content[0].text, "ping");
 	} finally {
 		host.dispose();
 	}

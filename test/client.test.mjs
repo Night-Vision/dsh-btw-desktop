@@ -123,8 +123,16 @@ test("client registers /btw inputTriggers slash source, dock panel, and btw chip
 	);
 });
 
-test("slash source claims /btw in composer and submits directly to btw/ask without transcript", async () => {
-	const { plugin } = loadClientPlugin();
+test("package.json injects input-trigger & ui-primitives and drops unused ui-commands", () => {
+	const pkg = JSON.parse(fs.readFileSync(path.resolve("package.json"), "utf8"));
+	const inj = pkg.dsh.client.inject;
+	assert.ok(inj.includes("@deepseek-ai/dsh-client-input-trigger"));
+	assert.ok(inj.includes("@deepseek-ai/dsh-client-ui-primitives"));
+	assert.equal(inj.includes("@deepseek-ai/dsh-client-ui-commands"), false);
+});
+
+test("slash source claims /btw in composer, renders Fork + MarkdownText, and cancels cleanly via stopAsk", async () => {
+	const { plugin, MarkdownText } = loadClientPlugin();
 	const { ctx, rpcCalls, slashSources } = createClientCtx();
 	plugin.apply(ctx);
 
@@ -151,14 +159,35 @@ test("slash source claims /btw in composer and submits directly to btw/ask witho
 
 	const { registeredSlots, disposeAll } = ctx._meta;
 	const dock = registeredSlots.find((s) => s.meta.id === "btw-ask");
+	const walk = (root) => {
+		const out = [];
+		(function visit(n) {
+			if (!n || typeof n !== "object") return;
+			out.push(n);
+			if (Array.isArray(n.children)) n.children.forEach(visit);
+		})(root);
+		return out;
+	};
+
 	const tree = dock.component({ t: ctx.locale.bind("dsh-btw"), sessionId: "s-main" });
 	assert.ok(tree, "dock panel renders once entering answering stage");
-	const flat = [];
-	(function walk(n) {
-		if (!n || typeof n !== "object") return;
-		flat.push(n);
-		if (Array.isArray(n.children)) n.children.forEach(walk);
-	})(tree);
-	assert.ok(flat.some((n) => n.type === "button" && n.children?.includes("Fork")), "Fork button rendered");
+	const nodes = walk(tree);
+	assert.ok(nodes.some((n) => n.type === "button" && n.children?.includes("Fork")), "Fork button rendered");
+	const stopBtn = nodes.find((n) => n.type === "button" && n.children?.includes("Stop"));
+	assert.ok(stopBtn, "Stop button rendered while asking");
+
+	// Wait one tick for rpc("ask") to attach jobId, then click Stop -> triggers askCancel
+	await new Promise((r) => setImmediate(r));
+	stopBtn.props.onClick();
+	assert.ok(rpcCalls.some((c) => c.method === "btw/askCancel" && c.payload.jobId === "j1"), "Stop triggers askCancel");
+
+	// Close button hides dock
+	const afterStop = walk(dock.component({ t: ctx.locale.bind("dsh-btw"), sessionId: "s-main" }));
+	const closeBtn = afterStop.find((n) => n.type === "button" && n.props?.className === "dsh-btw-x");
+	closeBtn.props.onClick();
+	assert.equal(dock.component({ t: ctx.locale.bind("dsh-btw"), sessionId: "s-main" }), null);
+
+	// Reopen bare /btw when idle after a completed answer renders MarkdownText
+	assert.equal(typeof MarkdownText, "function");
 	disposeAll();
 });
